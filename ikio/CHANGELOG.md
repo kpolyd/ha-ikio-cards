@@ -1,5 +1,12 @@
 # Ikio changelog
 
+## [1.1.4](https://github.com/kpolyd/ha-ikio-cards/compare/v1.1.3...v1.1.4) (2026-12-07)
+
+
+### Bug Fixes
+
+* **electricity:** keep distribution visible when device power is unavailable ([ecbdbc2](https://github.com/kpolyd/ha-ikio-cards/commit/ecbdbc23ef3bc9c2f168b64ee69e7bf140c81a2a))
+
 ## [1.1.3](https://github.com/kpolyd/ha-ikio-cards/compare/v1.1.2...v1.1.3) (2026-11-21)
 
 ### Documentation
