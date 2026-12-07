@@ -950,3 +950,7 @@ Actions have no separate entity selector. Offer Tap/Hold on Lights, Entity, Chip
 ## 78. Electricity configuration sections and cron-only cycle dates (unreleased)
 
 Owner approved grouping Electricity settings into Power, Billing cycle, Power history, Device power and Power distribution, retaining General and Appearance. Nest energy readings within Billing cycle and device readings within Device power. Put same-cycle confirmation after the energy list and calculated-untracked settings after the device list. Remove cycle_start_entity, cycle_end_entity and forecast_minimum_hours from the editor and normalized saved configurations. Cycle labels use cron or an explicit label override only; forecasts no longer use a minimum-age gate, even for older saved configurations. Other bindings and HA metadata remain preserved.
+
+## Live distribution with unavailable device power (unreleased)
+
+Owner requested that unavailable device power entries no longer suppress Electricity's bottom live power-distribution chart. Treat missing, unavailable, unknown and offline circuit states as zero for live allocation only. Keep the meter total and allocate the remainder to Untracked; restore segments when readings recover. Do not change raw device readings or history gaps. Do not compare a legacy untracked sensor to an incomplete device sum or attach its entity to a computed remainder. Preserve total-meter availability, unit, nonnegative, duplicate/overlap and reconciliation checks for known readings.
