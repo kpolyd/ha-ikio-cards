@@ -139,9 +139,9 @@ test("rings conserve total watts, resolve entity/device areas and retain stable 
   });
   assert.equal(changed.areas[0].devices[0].color, office.devices[1].color);
 });
-test("missing, incompatible, negative and overlapping readings never become reassuring zero shares", () => {
+test("incompatible, negative and overlapping readings still block misleading shares", () => {
   const { config, hass } = fixture();
-  for (const state of [sensor("unavailable"), sensor(12, "kWh"), sensor(-5)])
+  for (const state of [sensor("invalid"), sensor(12, "kWh"), sensor(-5)])
     assert.match(
       distributionModel(config, {
         ...hass,
@@ -167,10 +167,10 @@ test("missing, incompatible, negative and overlapping readings never become reas
     ).message,
     /distinct/,
   );
-  assert.match(
+  assert.equal(
     distributionModel({ ...config, untracked_entity: "sensor.missing" }, hass)
       .message,
-    /untracked/,
+    undefined,
   );
 });
 test("device limits aggregate smaller consumers inside their original area, separate from untracked", () => {
@@ -300,9 +300,12 @@ test("zero power draws a neutral empty ring and invalid readings retain existing
     ...hass,
     states: { ...hass.states, "sensor.pc": sensor("unavailable") },
   };
-  assert.match(
-    card.shadowRoot.querySelector(".ae-power-distribution").textContent,
-    /PC/,
+  assert.ok(card.shadowRoot.querySelector(".ae-power-distribution svg"));
+  assert.equal(
+    card.shadowRoot.querySelector(
+      '[data-ring="device"][data-entity="sensor.pc"]',
+    ),
+    null,
   );
   assert.equal(
     card.shadowRoot.querySelector(".ae-energy-summary .ae-value").textContent,
@@ -368,4 +371,89 @@ test("long direct labels wrap at narrow widths without dropping their text or wa
     );
     assert.equal(section.querySelector(".ae-ring-number").textContent, "1,240");
   }
+});
+
+test("offline device readings count as zero without suppressing the live chart or fabricating a sensor value", () => {
+  const { config, hass } = fixture();
+  for (const state of [
+    undefined,
+    sensor("unavailable"),
+    sensor("unknown"),
+    sensor("offline"),
+  ]) {
+    const states = { ...hass.states, "sensor.pc": state };
+    const model = distributionModel(config, { ...hass, states });
+    assert.equal(model.message, undefined);
+    assert.equal(model.total, 1240);
+    assert.equal(model.areas.find((a) => a.name === "Office").value, 140);
+    assert.equal(model.areas.find((a) => a.name === "Untracked").value, 740);
+    assert.ok(!model.items.some((item) => item.entity === "sensor.pc"));
+    assert.equal(
+      model.areas.reduce((sum, a) => sum + a.value, 0),
+      1240,
+    );
+    assert.equal(states["sensor.pc"], state);
+    const card = cardFixture(config, { ...hass, states });
+    assert.ok(card.shadowRoot.querySelector(".ae-power-distribution svg"));
+    assert.equal(
+      card.shadowRoot.querySelector(".ae-power-distribution .ae-warn"),
+      null,
+    );
+    card.hass = hass;
+    assert.ok(
+      card.shadowRoot.querySelector(
+        '[data-ring="device"][data-entity="sensor.pc"]',
+      ),
+    );
+    card.remove();
+  }
+});
+
+test("all offline devices leave a calculated remainder, while an unavailable total still prevents allocation", () => {
+  const { config, hass } = fixture();
+  const states = { ...hass.states };
+  for (const row of config.circuits)
+    states[row.power_entity] = sensor("unavailable");
+  const model = distributionModel(config, { ...hass, states });
+  assert.equal(model.message, undefined);
+  assert.deepEqual(
+    model.areas.map((a) => [a.name, a.value]),
+    [["Untracked", 1240]],
+  );
+  assert.match(
+    distributionModel(config, {
+      ...hass,
+      states: { ...states, "sensor.total": sensor("unavailable") },
+    }).message,
+    /total power/,
+  );
+});
+
+test("offline readings do not fail a legacy untracked-sensor comparison or attach the calculated remainder to that sensor", () => {
+  const { config, hass } = fixture();
+  config.untracked_entity = "sensor.rest";
+  const states = { ...hass.states, "sensor.rest": sensor(200) };
+  const complete = distributionModel(config, { ...hass, states });
+  assert.equal(complete.areas.at(-1).devices[0].entity, "sensor.rest");
+  const partial = distributionModel(config, {
+    ...hass,
+    states: { ...states, "sensor.pc": sensor("unavailable") },
+  });
+  assert.equal(partial.message, undefined);
+  assert.equal(partial.areas.at(-1).value, 740);
+  assert.equal(partial.areas.at(-1).devices[0].entity, undefined);
+  assert.match(
+    distributionModel(config, {
+      ...hass,
+      states: { ...states, "sensor.rest": sensor(500) },
+    }).message,
+    /reconcile/,
+  );
+  assert.equal(
+    distributionModel(config, {
+      ...hass,
+      states: { ...states, "sensor.rest": sensor("unavailable") },
+    }).message,
+    undefined,
+  );
 });

@@ -2,7 +2,10 @@ import { t } from "@ikio/card-ui/i18n";
 import { el, event, entityName, unitValue, formatNumber } from "@ikio/card-ui";
 
 // This is a live consumption partition, not a second history request or an
-// energy-dashboard collection. Never turn unavailable inputs into zero watts.
+// energy-dashboard collection. Unavailable device readings contribute zero to
+// this live allocation only; history and the actual entity readings stay unknown.
+const missingPower = (state) =>
+  !state || ["unknown", "unavailable", "offline"].includes(state.state);
 export function distributionModel(config, hass) {
   const states = hass?.states || {};
   const total = unitValue(states[config.power_entity], "power");
@@ -31,11 +34,14 @@ export function distributionModel(config, hass) {
     );
   const groups = new Map();
   const devices = [];
+  let missingReadings = false;
   for (const row of rows) {
     const id = row.power_entity,
       state = states[id];
     const name = entityName(hass, state, row.name) || id;
-    const value = unitValue(state, "power");
+    const missing = missingPower(state);
+    missingReadings ||= missing;
+    const value = missing ? 0 : unitValue(state, "power");
     if (!Number.isFinite(value) || value < 0)
       return fail(
         t(
@@ -75,16 +81,23 @@ export function distributionModel(config, hass) {
       "Measurements do not reconcile: device power exceeds total power. Check for overlapping circuits.",
     );
   const remainder = Math.max(0, total - sum);
-  if (config.untracked_entity) {
+  let untrackedEntity;
+  if (
+    config.untracked_entity &&
+    !missingPower(states[config.untracked_entity])
+  ) {
     const measured = unitValue(states[config.untracked_entity], "power");
     if (
       !Number.isFinite(measured) ||
       measured < 0 ||
-      Math.abs(sum + measured - total) > 1
+      (!missingReadings && Math.abs(sum + measured - total) > 1)
     )
       return fail(
         "Measurements do not reconcile: check the untracked-power sensor and device readings.",
       );
+    // Missing devices move into the calculated remainder. Do not label that
+    // enlarged remainder as the independent sensor's own measured reading.
+    if (!missingReadings) untrackedEntity = config.untracked_entity;
     // Allow one watt of independent-sensor rounding; conserve the total exactly.
   }
   const areas = [...groups.values()];
@@ -132,7 +145,7 @@ export function distributionModel(config, hass) {
           name: t(hass, "Untracked"),
           value: remainder,
           area: "untracked",
-          entity: config.untracked_entity,
+          entity: untrackedEntity,
           color: "var(--ae-muted)",
         },
       ],

@@ -184,6 +184,53 @@ export async function checkElectricity(browser, out) {
           path: resolve(out, "electricity-multiple-energy.png"),
         });
     }
+  // An unavailable circuit is zero in the live allocation, not a chart failure.
+  for (const theme of ["dark", "light", "ha"]) {
+    await page.evaluate(
+      (theme) => window.ikioPreview.configure({ theme, width: 390 }),
+      theme,
+    );
+    const card = page.locator("ikio-electricity-card");
+    await card.scrollIntoViewIfNeeded();
+    for (const unavailable of [
+      "unavailable",
+      "unknown",
+      "offline",
+      "missing",
+    ]) {
+      const result = await card.evaluate((c, status) => {
+        const original = c.hass,
+          id = c.config.circuits[0].power_entity;
+        const states = { ...original.states };
+        if (status === "missing") delete states[id];
+        else states[id] = { ...states[id], state: status };
+        c.hass = { ...original, states };
+        const root = c.shadowRoot;
+        const result = {
+          chart: !!root.querySelector(".ae-power-distribution svg"),
+          warnings: root.querySelectorAll(".ae-power-distribution .ae-warn")
+            .length,
+          offlineSegment: !!root.querySelector(
+            `[data-ring="device"][data-entity="${id}"]`,
+          ),
+          state: c.hass.states[id]?.state,
+        };
+        c.hass = original;
+        result.recovered = !!root.querySelector(
+          `[data-ring="device"][data-entity="${id}"]`,
+        );
+        return result;
+      }, unavailable);
+      assert.equal(result.chart, true, `${theme}/${unavailable}`);
+      assert.equal(result.warnings, 0);
+      assert.equal(result.offlineSegment, false);
+      assert.equal(
+        result.state,
+        unavailable === "missing" ? undefined : unavailable,
+      );
+      assert.equal(result.recovered, true);
+    }
+  }
   assert.deepEqual(errors, []);
   if (process.env.ELECTRICITY_PREVIEW) {
     await page.goto(
